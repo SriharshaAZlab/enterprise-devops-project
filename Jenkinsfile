@@ -4,6 +4,7 @@ pipeline {
 
     environment {
         APP_IMAGE = 'enterprise-task-api'
+        DOCKERHUB_USER = 'sriharshamg'
         IMAGE_TAG = 'v1'
     }
 
@@ -46,11 +47,9 @@ pipeline {
 
         stage('Build Docker Image') {
             steps {
-                echo 'Building application Docker image'
-
                 sh '''
                     docker build \
-                      -t ${APP_IMAGE}:${IMAGE_TAG} \
+                      -t ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG} \
                       .
                 '''
             }
@@ -58,24 +57,46 @@ pipeline {
 
         stage('Verify Docker Image') {
             steps {
-                sh 'docker image inspect ${APP_IMAGE}:${IMAGE_TAG}'
-
+                sh 'docker image inspect ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG}'
                 echo 'Docker image successfully created'
+            }
+        }
+
+        stage('Push Image to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerHubCreds',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        echo "$DOCKER_TOKEN" | docker login \
+                          --username "$DOCKER_USER" \
+                          --password-stdin
+
+                        docker push ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG}
+
+                        docker logout
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'CI Pipeline completed successfully!'
+            echo 'CI Pipeline and Docker Hub publishing completed successfully!'
         }
 
         failure {
-            echo 'CI Pipeline failed. Check the console output.'
+            echo 'Pipeline failed. Check the Console Output.'
         }
 
         always {
-            echo 'CI Pipeline execution finished.'
+            echo 'Pipeline execution finished.'
         }
     }
 }
