@@ -5,7 +5,8 @@ pipeline {
     environment {
         APP_IMAGE = 'enterprise-task-api'
         DOCKERHUB_USER = 'sriharshamg'
-        IMAGE_TAG = 'v1'
+        IMAGE_TAG = "build-${BUILD_NUMBER}"
+        KUBECONFIG = '/var/lib/jenkins/.kube/config'
     }
 
     stages {
@@ -57,7 +58,10 @@ pipeline {
 
         stage('Verify Docker Image') {
             steps {
-                sh 'docker image inspect ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG}'
+                sh '''
+                    docker image inspect \
+                      ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG}
+                '''
                 echo 'Docker image successfully created'
             }
         }
@@ -77,18 +81,49 @@ pipeline {
                           --username "$DOCKER_USER" \
                           --password-stdin
 
-                        docker push ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG}
+                        docker push \
+                          ${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG}
 
                         docker logout
                     '''
                 }
             }
         }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                echo 'Deploying application to Kubernetes DEV namespace'
+
+                sh '''
+                    kubectl set image deployment/enterprise-task-api \
+                      enterprise-task-api=${DOCKERHUB_USER}/${APP_IMAGE}:${IMAGE_TAG} \
+                      -n dev
+
+                    kubectl rollout status \
+                      deployment/enterprise-task-api \
+                      -n dev \
+                      --timeout=180s
+                '''
+            }
+        }
+
+        stage('Verify Kubernetes Deployment') {
+            steps {
+                echo 'Verifying Kubernetes deployment'
+
+                sh '''
+                    kubectl get deployment enterprise-task-api -n dev
+                    kubectl get pods -n dev
+                    kubectl get service enterprise-task-api-service -n dev
+                '''
+            }
+        }
     }
 
     post {
         success {
-            echo 'CI Pipeline and Docker Hub publishing completed successfully!'
+            echo 'CI/CD Pipeline completed successfully!'
+            echo 'Application deployed to Kubernetes DEV namespace.'
         }
 
         failure {
